@@ -312,6 +312,11 @@ struct Remapper {
     config: Config,
     hyper_held: bool,
     caps_lock_on: bool,
+    /// Tracks active remaps so KeyUp matches the KeyDown, even if modifiers
+    /// were released early. Without this, a cmd+[ KeyDown remapped to alt+a
+    /// followed by a bare [ KeyUp (cmd already released) sends a mismatched
+    /// pair that confuses the app's key-state tracking.
+    active_remaps: HashMap<CGKeyCode, KeyCombo>,
 }
 
 impl Remapper {
@@ -320,6 +325,7 @@ impl Remapper {
             config,
             hyper_held: false,
             caps_lock_on: false,
+            active_remaps: HashMap::new(),
         }
     }
 
@@ -377,11 +383,26 @@ impl Remapper {
                 return CallbackResult::Drop;
             }
 
+            // Track the remap on KeyDown so the KeyUp can match
+            if is_key_down && !passthrough_modifiers {
+                self.active_remaps.insert(keycode, to.clone());
+            }
+
             // Modify the event in place
             event.set_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE, to.keycode as i64);
 
             if !passthrough_modifiers {
                 event.set_flags((flags & !MODIFIER_FLAGS) | to.modifiers);
+            }
+        } else if let Some(map) = self.active_remaps.get(&keycode) {
+            // No mapping matched (modifier released early), but this key has an
+            // active remap from its KeyDown — apply the same remap to keep the
+            // KeyDown/KeyUp pair consistent.
+            event.set_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE, map.keycode as i64);
+            event.set_flags((flags & !MODIFIER_FLAGS) | map.modifiers);
+
+            if !is_key_down {
+                self.active_remaps.remove(&keycode);
             }
         } else if self.hyper_held {
             event.set_flags((flags & !MODIFIER_FLAGS) | CGEventFlags::hyper());
