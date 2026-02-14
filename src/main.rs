@@ -335,6 +335,7 @@ impl Remapper {
         let flags = event.get_flags();
 
         let is_key_down = matches!(event_type, CGEventType::KeyDown);
+        let is_key_up = matches!(event_type, CGEventType::KeyUp);
 
         // Handle hyper key - track held state and suppress the key
         if self.config.hyper_key == Some(keycode) {
@@ -383,9 +384,14 @@ impl Remapper {
                 return CallbackResult::Drop;
             }
 
-            // Track the remap on KeyDown so the KeyUp can match
-            if is_key_down && !passthrough_modifiers {
-                self.active_remaps.insert(keycode, to.clone());
+            // Track the remap on KeyDown so the KeyUp can match;
+            // clear on KeyUp to avoid stale entries.
+            if !passthrough_modifiers {
+                if is_key_down {
+                    self.active_remaps.insert(keycode, to.clone());
+                } else {
+                    self.active_remaps.remove(&keycode);
+                }
             }
 
             // Modify the event in place
@@ -394,16 +400,13 @@ impl Remapper {
             if !passthrough_modifiers {
                 event.set_flags((flags & !MODIFIER_FLAGS) | to.modifiers);
             }
-        } else if let Some(map) = self.active_remaps.get(&keycode) {
-            // No mapping matched (modifier released early), but this key has an
-            // active remap from its KeyDown — apply the same remap to keep the
-            // KeyDown/KeyUp pair consistent.
+        } else if let Some(map) = self.active_remaps.remove(&keycode)
+            && is_key_up
+        {
+            // KeyUp with no matching mapping — apply the remap from KeyDown
+            // to keep the KeyDown/KeyUp pair consistent.
             event.set_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE, map.keycode as i64);
             event.set_flags((flags & !MODIFIER_FLAGS) | map.modifiers);
-
-            if !is_key_down {
-                self.active_remaps.remove(&keycode);
-            }
         } else if self.hyper_held {
             event.set_flags((flags & !MODIFIER_FLAGS) | CGEventFlags::hyper());
         }
