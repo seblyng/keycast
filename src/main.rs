@@ -31,6 +31,15 @@ enum Commands {
     Stop,
     /// Check if service is running
     Status,
+    /// Show service logs (stdout + stderr)
+    Logs {
+        /// Follow log output
+        #[arg(short, long)]
+        follow: bool,
+        /// Number of lines to show
+        #[arg(short = 'n', long = "lines", default_value = "50")]
+        lines: u32,
+    },
 }
 
 // IOKit bindings for caps lock toggle
@@ -437,6 +446,7 @@ fn main() {
         Some(Commands::Start) => return service::cmd_start(),
         Some(Commands::Stop) => return service::cmd_stop(),
         Some(Commands::Status) => return service::cmd_status(),
+        Some(Commands::Logs { follow, lines }) => return service::cmd_logs(follow, lines),
         None => {}
     }
     // Set up signal handler for cleanup

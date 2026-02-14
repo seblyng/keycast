@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const PLIST_LABEL: &str = "com.keycast";
+const LOG_STDOUT: &str = "/tmp/keycast.out.log";
+const LOG_STDERR: &str = "/tmp/keycast.err.log";
 
 pub fn home_dir() -> PathBuf {
     PathBuf::from(env::var("HOME").expect("HOME not set"))
@@ -94,14 +96,16 @@ pub fn cmd_setup() {
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>/tmp/keycast.out.log</string>
+    <string>{}</string>
     <key>StandardErrorPath</key>
-    <string>/tmp/keycast.err.log</string>
+    <string>{}</string>
 </dict>
 </plist>
 "#,
         PLIST_LABEL,
-        bin.display()
+        bin.display(),
+        LOG_STDOUT,
+        LOG_STDERR
     );
 
     fs::write(&plist, plist_content).expect("Failed to write plist");
@@ -160,5 +164,22 @@ pub fn cmd_status() {
         println!("{}", String::from_utf8_lossy(&output.stdout));
     } else {
         println!("Service is not running.");
+    }
+}
+
+pub fn cmd_logs(follow: bool, lines: u32) {
+    let n = format!("-n{}", lines);
+    let mut args = vec![n.as_str(), LOG_STDOUT, LOG_STDERR];
+    if follow {
+        args.insert(0, "-f");
+    }
+
+    let status = Command::new("tail")
+        .args(&args)
+        .status()
+        .expect("Failed to run tail");
+
+    if !status.success() {
+        std::process::exit(1);
     }
 }
